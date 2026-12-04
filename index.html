@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GiftDraw — Secret Santa, No Spoilers</title>
+<meta name="description" content="Create a Secret Santa draw in seconds. Everyone reveals only their own match — nobody sees the full list.">
+<style>
+  :root{
+    --red:#c62828; --red-dark:#8e1b1b; --green:#1e7d46; --green-dark:#14532d;
+    --gold:#f2b33d; --cream:#fffaf0; --ink:#232323; --muted:#6b6b6b;
+    --card:#ffffff; --line:#ead9c2; --shadow:0 10px 30px rgba(90,20,20,.15);
+    --radius:18px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    background:linear-gradient(180deg,#7a1216 0%,#a51d22 220px,#fdf3e3 220px,#fdf3e3 100%);
+    color:var(--ink); min-height:100vh;
+  }
+  /* falling snow */
+  .snow{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:0}
+  .snow span{position:absolute;top:-4vh;color:#fff;opacity:.85;animation:fall linear infinite;font-size:14px}
+  @keyframes fall{to{transform:translateY(110vh) rotate(360deg)}}
+  .wrap{position:relative;z-index:1;max-width:560px;margin:0 auto;padding:20px 16px 48px}
+  header{text-align:center;color:#fff;padding:14px 4px 22px}
+  header .tree{font-size:44px;line-height:1}
+  h1{margin:8px 0 4px;font-size:34px;letter-spacing:.5px}
+  h1 .accent{color:var(--gold)}
+  .tagline{margin:0;font-size:15px;opacity:.92}
+  .stats{display:inline-block;margin-top:12px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.35);
+    padding:6px 14px;border-radius:999px;font-size:13px;font-weight:600}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+    box-shadow:var(--shadow);padding:20px 18px;margin:16px 0}
+  .card h2{margin:0 0 6px;font-size:20px}
+  .card h2 .ico{margin-right:6px}
+  .card p.hint{margin:0 0 14px;color:var(--muted);font-size:14px;line-height:1.45}
+  label{display:block;font-size:13px;font-weight:700;margin:12px 0 6px;color:#444}
+  input[type=text],textarea{
+    width:100%;font-size:16px;padding:12px 14px;border:2px solid #e3d5bd;border-radius:12px;
+    background:#fffdf8;color:var(--ink);outline:none;
+  }
+  input[type=text]:focus,textarea:focus{border-color:var(--gold)}
+  textarea{min-height:120px;resize:vertical;line-height:1.5}
+  .row{display:flex;gap:8px}
+  .row input{flex:1}
+  button{
+    appearance:none;border:0;cursor:pointer;font-weight:800;font-size:16px;border-radius:12px;
+    padding:13px 18px;width:100%;margin-top:14px;
+  }
+  button.primary{background:linear-gradient(180deg,#d63a3a,var(--red));color:#fff;box-shadow:0 4px 0 var(--red-dark)}
+  button.primary:active{transform:translateY(2px);box-shadow:0 2px 0 var(--red-dark)}
+  button.green{background:linear-gradient(180deg,#2ea35e,var(--green));color:#fff;box-shadow:0 4px 0 var(--green-dark)}
+  button.green:active{transform:translateY(2px);box-shadow:0 2px 0 var(--green-dark)}
+  button.ghost{background:#fff;border:2px solid #e3d5bd;color:var(--ink);box-shadow:none;font-size:14px;padding:10px 14px}
+  button:disabled{opacity:.55;cursor:wait}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .chip{background:#fdf0d5;border:1px solid var(--line);border-radius:999px;padding:5px 11px;font-size:13px;font-weight:600}
+  .codebox{
+    text-align:center;background:#14532d;color:#fff;border-radius:14px;padding:18px 12px;margin-top:14px;
+  }
+  .codebox .lbl{font-size:12px;letter-spacing:2px;text-transform:uppercase;opacity:.85}
+  .codebox .code{font-size:40px;font-weight:900;letter-spacing:6px;margin:6px 0 2px;font-family:ui-monospace,Menlo,Consolas,monospace}
+  .codebox .sub{font-size:13px;opacity:.9}
+  .sharetext{
+    width:100%;margin-top:12px;font-size:14px;line-height:1.5;background:#fffdf8;border:2px dashed #d9c49a;
+    border-radius:12px;padding:12px;white-space:pre-wrap;word-break:break-word;
+  }
+  .msg{margin-top:12px;font-size:14px;font-weight:600;border-radius:10px;padding:10px 12px;display:none}
+  .msg.err{display:block;background:#fdecec;color:#8e1b1b;border:1px solid #f3b8b8}
+  .msg.ok{display:block;background:#e9f7ee;color:#14532d;border:1px solid #b5e2c6}
+  .match{
+    display:none;text-align:center;margin-top:16px;background:linear-gradient(180deg,#fff7e0,#ffedb8);
+    border:2px solid var(--gold);border-radius:14px;padding:20px 12px;
+  }
+  .match .lbl{font-size:12px;letter-spacing:2px;text-transform:uppercase;color:#8a6d1f;font-weight:800}
+  .match .who{font-size:32px;font-weight:900;margin:6px 0 2px;color:var(--red-dark)}
+  .match .sub{font-size:13px;color:#6b5a1e}
+  .privacy{display:flex;gap:10px;align-items:flex-start;background:#f4fbf6;border:1px solid #cfe9d8;
+    border-radius:12px;padding:12px 14px;font-size:13.5px;line-height:1.5;color:#234}
+  .privacy .ico{font-size:20px}
+  footer{text-align:center;color:#8a7a5f;font-size:12.5px;margin-top:22px;line-height:1.6}
+  .tabs{display:flex;gap:8px;margin-top:4px}
+  .tabs button{margin-top:0;width:auto;flex:1;padding:11px 8px;font-size:15px;background:#f3e7cf;color:#5b4a1e;border:2px solid transparent}
+  .tabs button.active{background:var(--red);color:#fff}
+  .hidden{display:none!important}
+  @media (max-width:380px){ h1{font-size:29px} .codebox .code{font-size:32px;letter-spacing:4px} }
+</style>
+</head>
+<body>
+<div class="snow" id="snow" aria-hidden="true"></div>
+<div class="wrap">
+
+  <header>
+    <div class="tree">🎄</div>
+    <h1>Gift<span class="accent">Draw</span> 🎁</h1>
+    <p class="tagline">Secret Santa in 30 seconds — everyone reveals <b>only their own</b> match. No spoilers, no sign-up.</p>
+    <div class="stats" id="stats">🎅 Loading draw counter…</div>
+  </header>
+
+  <div class="card">
+    <div class="tabs" role="tablist">
+      <button id="tabCreate" class="active" type="button">🎁 Create a draw</button>
+      <button id="tabReveal" type="button">🔎 Reveal my match</button>
+    </div>
+
+    <!-- CREATE -->
+    <section id="panelCreate">
+      <h2 style="margin-top:16px"><span class="ico">✍️</span>Who's playing?</h2>
+      <p class="hint">Type one name per line (3–30 people). GiftDraw shuffles so <b>nobody draws themselves</b>, then gives you one secret code to share with the group.</p>
+      <label for="names">Names — one per line</label>
+      <textarea id="names" placeholder="Ayesha&#10;Bilal&#10;Chen&#10;Dana&#10;Erik"></textarea>
+      <div class="chips" id="nameCount"></div>
+      <button class="primary" id="btnCreate" type="button">🎲 Shuffle &amp; create my draw</button>
+      <div class="msg" id="createMsg"></div>
+
+      <div id="createResult" class="hidden">
+        <div class="codebox">
+          <div class="lbl">Your draw code</div>
+          <div class="code" id="drawCode">------</div>
+          <div class="sub" id="drawCount"></div>
+        </div>
+        <label for="shareText">Copy &amp; send this to your group</label>
+        <div class="sharetext" id="shareText"></div>
+        <button class="ghost" id="btnCopy" type="button">📋 Copy the message</button>
+        <button class="green" id="btnGoReveal" type="button">Now reveal my own match →</button>
+      </div>
+    </section>
+
+    <!-- REVEAL -->
+    <section id="panelReveal" class="hidden">
+      <h2 style="margin-top:16px"><span class="ico">🤫</span>Reveal your match</h2>
+      <p class="hint">Enter the draw code and <b>your own name exactly as it was entered</b>. You'll see only the person you're buying for — never the whole list.</p>
+      <label for="revealCode">Draw code</label>
+      <input type="text" id="revealCode" maxlength="6" autocomplete="off" autocapitalize="characters" placeholder="e.g. K7P2QX">
+      <div id="namesPreview"></div>
+      <label for="revealName">Your name</label>
+      <input type="text" id="revealName" autocomplete="off" placeholder="Your name">
+      <button class="green" id="btnReveal" type="button">🎁 Reveal my match</button>
+      <div class="msg" id="revealMsg"></div>
+      <div class="match" id="matchBox">
+        <div class="lbl">You're buying a gift for</div>
+        <div class="who" id="matchName"></div>
+        <div class="sub">Shhh… keep it secret! 🤫</div>
+      </div>
+    </section>
+  </div>
+
+  <div class="card">
+    <div class="privacy">
+      <div class="ico">🔒</div>
+      <div><b>Private by design.</b> The full match list is never shown to anyone — not even the organiser. Each person can only ever reveal their own match with the code + their name. Draws are stored securely with Netlify Blobs and served by Netlify Functions.</div>
+    </div>
+  </div>
+
+  <footer>
+    GiftDraw — made for Netlify Unwrapped 🎄<br>
+    Powered by Netlify Functions + Netlify Blobs
+  </footer>
+</div>
+
+<script>
+(function(){
+  "use strict";
+  var $ = function(id){ return document.getElementById(id); };
+
+  /* snow */
+  (function(){
+    var box = $("snow"), chars = ["❄","❅","✻"];
+    for (var i=0;i<28;i++){
+      var s=document.createElement("span");
+      s.textContent = chars[i%chars.length];
+      s.style.left = (Math.random()*100)+"%";
+      s.style.fontSize = (10+Math.random()*12)+"px";
+      s.style.animationDuration = (7+Math.random()*9)+"s";
+      s.style.animationDelay = (-Math.random()*12)+"s";
+      box.appendChild(s);
+    }
+  })();
+
+  /* tabs */
+  function showTab(which){
+    var create = which==="create";
+    $("panelCreate").classList.toggle("hidden", !create);
+    $("panelReveal").classList.toggle("hidden", create);
+    $("tabCreate").classList.toggle("active", create);
+    $("tabReveal").classList.toggle("active", !create);
+  }
+  $("tabCreate").addEventListener("click", function(){ showTab("create"); });
+  $("tabReveal").addEventListener("click", function(){ showTab("reveal"); });
+
+  function setMsg(el, text, kind){
+    el.textContent = text || "";
+    el.className = "msg" + (text ? " "+kind : "");
+  }
+
+  function parseNames(){
+    var raw = $("names").value.split(/\r?\n/).map(function(x){return x.trim();}).filter(Boolean);
+    var seen = {}, out = [];
+    raw.forEach(function(n){ var k=n.toLowerCase(); if(!seen[k]){seen[k]=1;out.push(n);} });
+    return out;
+  }
+  function updateCount(){
+    var n = parseNames().length;
+    $("nameCount").innerHTML = n ? '<span class="chip">'+n+' name'+(n===1?"":"s")+(n<3?" — add at least 3":"")+'</span>' : "";
+  }
+  $("names").addEventListener("input", updateCount);
+
+  /* stats */
+  function loadStats(){
+    fetch("/api/stats").then(function(r){return r.json();}).then(function(d){
+      if (typeof d.draws === "number") $("stats").textContent = "🎅 " + d.draws.toLocaleString() + " Secret Santa draws created";
+    }).catch(function(){ $("stats").textContent = "🎅 Secret Santa, sorted"; });
+  }
+  loadStats();
+
+  /* create */
+  var lastCode = "";
+  $("btnCreate").addEventListener("click", function(){
+    var names = parseNames();
+    var msg = $("createMsg");
+    setMsg(msg,"","");
+    if (names.length < 3){ setMsg(msg,"Please add at least 3 different names (one per line).","err"); return; }
+    if (names.length > 30){ setMsg(msg,"Maximum 30 names per draw.","err"); return; }
+    var btn = $("btnCreate"); btn.disabled = true; btn.textContent = "🎲 Shuffling…";
+    fetch("/api/draw", { method:"POST", headers:{"content-type":"application/json"}, body: JSON.stringify({names:names}) })
+      .then(function(r){ return r.json().then(function(d){ return {ok:r.ok, d:d}; }); })
+      .then(function(res){
+        if (!res.ok) throw new Error(res.d.error || "Something went wrong.");
+        lastCode = res.d.code;
+        $("drawCode").textContent = res.d.code;
+        $("drawCount").textContent = res.d.count + " people are in this draw";
+        var link = location.origin + location.pathname + "?code=" + res.d.code;
+        $("shareText").textContent =
+          "🎅 Secret Santa time! I set up our GiftDraw.\n\n" +
+          "1. Open: " + link + "\n" +
+          "2. Enter the code: " + res.d.code + "\n" +
+          "3. Type YOUR name to reveal who you're buying for.\n\n" +
+          "Nobody can see anyone else's match — it's a secret! 🤫🎁";
+        $("createResult").classList.remove("hidden");
+        setMsg(msg,"Your draw is ready! Share the code below with your group.","ok");
+        $("revealCode").value = res.d.code;
+        loadStats();
+        $("createResult").scrollIntoView({behavior:"smooth", block:"center"});
+      })
+      .catch(function(e){ setMsg(msg, e.message, "err"); })
+      .finally(function(){ btn.disabled=false; btn.textContent="🎲 Shuffle & create my draw"; });
+  });
+
+  $("btnCopy").addEventListener("click", function(){
+    var text = $("shareText").textContent;
+    function done(){ $("btnCopy").textContent = "✅ Copied!"; setTimeout(function(){ $("btnCopy").textContent="📋 Copy the message"; }, 2000); }
+    if (navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(text).then(done).catch(function(){ fallback(); });
+    } else fallback();
+    function fallback(){
+      var ta=document.createElement("textarea"); ta.value=text; document.body.appendChild(ta);
+      ta.select(); try{ document.execCommand("copy"); done(); }catch(e){} document.body.removeChild(ta);
+    }
+  });
+
+  $("btnGoReveal").addEventListener("click", function(){
+    showTab("reveal");
+    $("revealName").focus();
+  });
+
+  /* reveal: optional names preview (names only — the API never returns matches here) */
+  var previewTimer = null;
+  $("revealCode").addEventListener("input", function(){
+    var code = $("revealCode").value.trim().toUpperCase();
+    $("revealCode").value = code;
+    clearTimeout(previewTimer);
+    if (code.length !== 6){ $("namesPreview").innerHTML=""; return; }
+    previewTimer = setTimeout(function(){
+      fetch("/api/draw?code=" + encodeURIComponent(code))
+        .then(function(r){ return r.ok ? r.json() : null; })
+        .then(function(d){
+          if (!d || !d.names) { $("namesPreview").innerHTML=""; return; }
+          $("namesPreview").innerHTML = '<div class="chips">' + d.names.map(function(n){
+            return '<span class="chip">'+ n.replace(/[<>&"]/g,"") +'</span>';
+          }).join("") + '</div><p class="hint" style="margin-top:6px">Tap your name above? Just type it below exactly as shown.</p>';
+        }).catch(function(){});
+    }, 350);
+  });
+
+  $("btnReveal").addEventListener("click", function(){
+    var code = $("revealCode").value.trim().toUpperCase();
+    var name = $("revealName").value.trim();
+    var msg = $("revealMsg");
+    setMsg(msg,"","");
+    $("matchBox").style.display = "none";
+    if (code.length !== 6){ setMsg(msg,"Enter the 6-character draw code.","err"); return; }
+    if (!name){ setMsg(msg,"Enter your name.","err"); return; }
+    var btn = $("btnReveal"); btn.disabled = true; btn.textContent = "🔎 Checking…";
+    fetch("/api/reveal", { method:"POST", headers:{"content-type":"application/json"}, body: JSON.stringify({code:code, name:name}) })
+      .then(function(r){ return r.json().then(function(d){ return {ok:r.ok, d:d}; }); })
+      .then(function(res){
+        if (!res.ok) throw new Error(res.d.error || "Something went wrong.");
+        $("matchName").textContent = res.d.match;
+        $("matchBox").style.display = "block";
+        $("matchBox").scrollIntoView({behavior:"smooth", block:"center"});
+      })
+      .catch(function(e){ setMsg(msg, e.message, "err"); })
+      .finally(function(){ btn.disabled=false; btn.textContent="🎁 Reveal my match"; });
+  });
+
+  /* deep link: ?code=XXXX opens the reveal tab prefilled */
+  (function(){
+    var code = new URLSearchParams(location.search).get("code");
+    if (code){
+      $("revealCode").value = code.toUpperCase().slice(0,6);
+      showTab("reveal");
+      $("revealCode").dispatchEvent(new Event("input"));
+    }
+  })();
+})();
+</script>
+</body>
+</html>
