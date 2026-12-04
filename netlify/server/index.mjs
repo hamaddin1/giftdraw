@@ -1,12 +1,43 @@
 import { getStore } from "@netlify/blobs";
 
-// GiftDraw API — Secret Santa draws stored in Netlify Blobs.
-// POST /api/draw            { names: [...] }        -> { code, count }
-// GET  /api/draw?code=XXXX  { }                     -> { names: [...] } (names only, never matches)
-// POST /api/reveal          { code, name }          -> { match } for that one person only
-// GET  /api/stats           { }                     -> { draws } global counter
+// GiftDraw API — Secret Santa draws, served by Netlify Server.
+// Same routes and responses as the old Netlify Function, so the
+// frontend (index.html) needs NO changes:
+//   POST /api/draw            { names: [...] }  -> { code, count }
+//   GET  /api/draw?code=XXXX                    -> { names: [...] } (names only, never matches)
+//   POST /api/reveal          { code, name }    -> { match } for that one person only
+//   GET  /api/stats                             -> { draws } global counter
+//
+// Why a Server, not a Function: Netlify Unwrapped Track 1 requires a
+// "featured primitive" — Netlify Server or Agent Runners (Official Rules
+// §3, §7 pass/fail gate). Functions are a different primitive, so the
+// Function version would fail that gate. The Server also genuinely
+// powers a core feature here: this long-lived process keeps a warm
+// in-memory cache of draws and of the stats counter between requests
+// (write-through to Blobs, which stays the persistent store — the cache
+// is per-instance and an instance scales to zero after ~5 idle minutes,
+// so Blobs is always the source of truth on a cache miss).
 
 const store = () => getStore("giftdraw");
+
+// In-memory state — the Server-only part. Kept between requests on the
+// same instance; Blobs is read on a miss and written on every change.
+const drawCache = new Map();
+let statsCache = null; // null = not loaded yet on this instance
+
+async function loadDraw(code) {
+  if (drawCache.has(code)) return drawCache.get(code);
+  const draw = await store().get(`draw:${code}`, { type: "json" });
+  if (draw) drawCache.set(code, draw);
+  return draw;
+}
+
+async function loadStatsCount() {
+  if (statsCache !== null) return statsCache;
+  const meta = (await store().get("meta:draws", { type: "json" })) || { count: 0 };
+  statsCache = meta.count;
+  return statsCache;
+}
 
 function derangement(names) {
   // Shuffle until nobody draws themselves (max 100 tries, then rotate by 1).
@@ -40,8 +71,7 @@ export default async (req) => {
 
   try {
     if (url.pathname.endsWith("/stats")) {
-      const draws = (await s.get("meta:draws", { type: "json" })) || { count: 0 };
-      return json({ draws: draws.count });
+      return json({ draws: await loadStatsCount() });
     }
 
     if (req.method === "POST" && url.pathname.endsWith("/draw")) {
@@ -56,15 +86,18 @@ export default async (req) => {
       const pairs = {};
       unique.forEach((name, i) => (pairs[name] = matches[i]));
       const code = makeCode();
-      await s.setJSON(`draw:${code}`, { names: unique, pairs, created: Date.now() });
-      const meta = (await s.get("meta:draws", { type: "json" })) || { count: 0 };
-      await s.setJSON("meta:draws", { count: meta.count + 1 });
+      const draw = { names: unique, pairs, created: Date.now() };
+      await s.setJSON(`draw:${code}`, draw);
+      drawCache.set(code, draw); // warm cache, write-through
+      const count = (await loadStatsCount()) + 1;
+      await s.setJSON("meta:draws", { count });
+      statsCache = count;
       return json({ code, count: unique.length });
     }
 
     if (req.method === "GET" && url.pathname.endsWith("/draw")) {
       const code = (url.searchParams.get("code") || "").toUpperCase();
-      const draw = await s.get(`draw:${code}`, { type: "json" });
+      const draw = await loadDraw(code);
       if (!draw) return json({ error: "Draw not found. Check the code." }, 404);
       return json({ names: draw.names });
     }
@@ -73,7 +106,7 @@ export default async (req) => {
       const body = await req.json().catch(() => ({}));
       const code = String(body.code || "").toUpperCase();
       const name = String(body.name || "").trim();
-      const draw = await s.get(`draw:${code}`, { type: "json" });
+      const draw = await loadDraw(code);
       if (!draw) return json({ error: "Draw not found. Check the code." }, 404);
       if (!(name in draw.pairs)) return json({ error: "That name is not in this draw." }, 400);
       return json({ match: draw.pairs[name] });
@@ -85,4 +118,5 @@ export default async (req) => {
   }
 };
 
+// Only /api/* reaches this server; static files (index.html) are served first.
 export const config = { path: "/api/*" };
